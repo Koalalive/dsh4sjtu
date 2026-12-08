@@ -1,0 +1,5 @@
+.env
+*.local
+dsh-home/
+node_modules/
+*.log

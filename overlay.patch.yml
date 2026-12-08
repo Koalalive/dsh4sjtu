@@ -1,0 +1,92 @@
+# dsh overlay: SJTU Zhiyuan-1 gateway + minimum request count.
+# Applies to every profile. Model preset lives in dsh-preset.yml (web only).
+#
+# Request budget, 20 req/min:
+#   every agent tool round          = 1 request  -> PTC code-mode preset collapses them
+#   session-title-first-prompt-llm  = 1 request per new session  -> disabled below
+#   context compaction             = 1 request per overflow      -> delayed by pruner
+#   every retry                    = 1 more request              -> slow, sane backoff
+
+# 1) llm-deepseek owns "deepseek-official" and hardcodes api.deepseek.com.
+- id: llm-deepseek
+  disabled: true
+- id: llm-deepseek-account
+  disabled: true
+
+- id: llm-pi-ai
+  config:
+    providers:
+      sjtu:
+        displayName: SJTU Zhiyuan-1
+        apiKeyEnv: DEEPSEEK_API_KEY
+        api: openai-completions
+        baseURL: https://models.sjtu.edu.cn/api/v1
+        defaultContextWindow: 524288
+        defaultMaxTokens: 16384
+        # per-minute quota: default 500ms backoff just hits 429 again
+        retryPolicy:
+          mode: normal
+          maxRetries: 6
+          backoff:
+            initialDelayMs: 5000
+            maxDelayMs: 60000
+        models:
+          - id: deepseek-chat
+            name: DeepSeek V4 Flash (chat)
+            contextWindow: 524288
+          - id: deepseek-reasoner
+            name: DeepSeek V4 Flash (reasoner)
+            contextWindow: 524288
+          - id: qwen
+            name: Qwen3.8-27B (multimodal)
+            contextWindow: 262144
+            # without this the harness drops images and the model loops on read_image
+            input: [text, image]
+
+- id: agent-default-model
+  config:
+    provider: sjtu
+    model: deepseek-chat
+
+# 2) one request per new session, wasted on a title
+- id: session-title-llm
+  disabled: true
+
+# 3) telemetry
+- id: session-telemetry-otel
+  disabled: true
+- id: desktop-product-telemetry
+  disabled: true
+- id: product-analytics
+  disabled: true
+
+# 4) web search backend is DeepSeek's own API, unreachable with an SJTU key
+- id: web-search-deepseek
+  disabled: true
+- id: web-deepseek-api
+  disabled: true
+
+# 5) Windows: C:\windows\system32\bash.exe is the WSL launcher. It fails when WSL
+#    is absent and costs ~3 wasted rounds of tool probing. pwsh replaces it.
+- id: tool-bash
+  disabled: !!js process.platform === 'win32'
+
+
+# 8) Web access: fetch only. The search backend is DeepSeek's own API, which this
+#    gateway's key cannot authenticate; web_fetch works through the HTTP proxy.
+- id: tool-web
+  config:
+    search: false
+    fetch: true
+    fetchTimeoutMs: 30000
+
+
+# 9) web_fetch UA. Default is "deepseek-harness/..." and DuckDuckGo/Bing reset
+#    non-browser clients, which is why search-as-fetch failed.
+- id: web-fetch-http
+  config:
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+    maxBodyChars: 150000
+    maxResponseBytes: 8000000
+
+
